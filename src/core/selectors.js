@@ -57,21 +57,46 @@ const SELECTORS = {
 
     chatInput: [
         '#chat-input',
+        '.chat-input[contenteditable="true"]',
+        '.chat-editor #chat-input',
+        '.chat-editor .chat-input',
         'div[contenteditable=true][class*=chat-input]',
+        'div[class*=chat-input]',
         '[contenteditable=true]',
         'textarea[placeholder*="说点什么"]',
-        'div[class*=chat-input]',
         'div[class*=input][contenteditable]',
         'textarea[class*=chat]'
     ],
 
     sendBtn: [
+        '.chat-op .btn-send',
+        '.chat-editor .btn-send',
+        'button.btn-send',
         '.btn-send',
         'button[class*=btn-send]',
         '.chat-send',
         'button[class*=send]',
         'button[class*=submit]',
         'div[class*=send-btn]'
+    ],
+
+    chatImageBtn: [
+        '.btn-sendimg',
+        '[aria-label="发送图片"]',
+        '.icon.btn-sendimg',
+        '.chat-controls .btn-sendimg',
+        '.toolbar-btn-content.btn-sendimg',
+        '[class*=sendimg]',
+        '[aria-label*=图片]'
+    ],
+
+    chatFileInput: [
+        '.btn-sendimg input[type="file"]',
+        '.chat-controls input[type="file"]',
+        '.chat-editor input[type="file"]',
+        '.chat-conversation input[type="file"]',
+        'input[type="file"][accept*="image"]',
+        'input[type="file"]'
     ],
 
     detailBox: [

@@ -15,6 +15,9 @@ const DEFAULT_CONFIG = {
     salaryMin: '',
     hrActiveFilter: ['online', 'just_active', 'today_active'],
     maxChatsPerRun: 50,
+    resumeImageDataUrl: '',
+    resumeImageName: '',
+    resumeImageType: '',
 
     // 企业黑名单
     companyBlacklist: [],
@@ -43,6 +46,7 @@ const DEFAULT_CONFIG = {
 const STORAGE_KEYS = [
     'city', 'positions', 'excludeTitle', 'excludeDesc',
     'salaryMin', 'hrActiveFilter', 'maxChatsPerRun',
+    'resumeImageDataUrl', 'resumeImageName', 'resumeImageType',
     'companyBlacklist',
     'workSkills', 'workExperience', 'otherRequirements',
     'aiMatchEnabled', 'aiModels', 'activeAiModelId',
@@ -214,7 +218,8 @@ const getFirstKw = () => {
 const clearAutoState = async () => {
     try {
         await chrome.storage.local.remove([
-            '_autoResume', '_posIdx', '_stats', '_posDone', '_posExhausted'
+            '_autoResume', '_resumeImageHandoff', '_handoffJobKey', '_chatCountThisPos',
+            '_posIdx', '_stats', '_posDone', '_posExhausted'
         ]);
     } catch (e) {
         BossUtils.safeLog('清除状态失败: ' + (e.message || e));

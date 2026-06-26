@@ -511,6 +511,125 @@ const clearPendingMessage = async () => {
     } catch (e) { BossUtils.safeLog('clearPendingMessage失败: ' + e.message); }
 };
 
+/** 简历图跨页前挂起海投状态（仅简历图模式续跑） */
+const saveResumeImageHandoff = async (jobKey) => {
+    try {
+        await chrome.storage.local.set({
+            _autoResume: true,
+            _resumeImageHandoff: true,
+            _handoffJobKey: jobKey,
+            _stats: {
+                scanned: state.stats.scanned,
+                chatted: state.stats.chatted + 1,
+                skipped: state.stats.skipped
+            },
+            _chatCountThisPos: (state.chatCountThisPos || 0) + 1,
+            _posIdx: state.currentPosIndex,
+            _posDone: state.positionDone || [],
+            _posExhausted: state.positionExhausted || []
+        });
+        state._resumeImageHandoff = true;
+    } catch (e) { BossUtils.safeLog('saveResumeImageHandoff失败: ' + e.message); }
+};
+
+const __resumeImageDataUrlToFile = (dataUrl, fileName, mimeType) => {
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    const header = parts[0] || '';
+    const typeMatch = header.match(/data:([^;]+);base64/i);
+    const type = mimeType || (typeMatch && typeMatch[1]) || 'image/jpeg';
+    const binary = atob(parts[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new File([bytes], fileName || 'resume-image.jpg', { type });
+};
+
+/**
+ * 在聊天页面自动发送简历图片
+ * @returns {Promise<boolean>}
+ */
+const autoSendResumeImageInChat = async () => {
+    BossUtils.safeLog('autoSendResumeImageInChat 开始执行');
+
+    const pending = await loadPendingMessage();
+    if (!pending || !pending.sendResumeImage) {
+        logPrint('log-auto', '未找到待发送简历图任务', 'info');
+        return false;
+    }
+
+    if (!config.resumeImageDataUrl) {
+        logPrint('log-auto', '未配置简历图片', 'fail');
+        await clearPendingMessage();
+        return false;
+    }
+
+    logPrint('log-auto', '检测到待发送简历图片，准备上传...', 'info');
+    await humanSleep(randomInt(1500, 2500), 500);
+
+    let fileInput = null;
+    for (let i = 0; i < 25; i++) {
+        fileInput = qs(SELECTORS.chatFileInput);
+        if (fileInput) break;
+        await humanSleep(randomInt(300, 500), 150);
+    }
+
+    if (!fileInput) {
+        logPrint('log-auto', '未找到聊天页图片上传入口', 'fail');
+        return false;
+    }
+
+    const file = __resumeImageDataUrlToFile(
+        config.resumeImageDataUrl,
+        config.resumeImageName,
+        config.resumeImageType
+    );
+    if (!file) {
+        logPrint('log-auto', '简历图片数据无效', 'fail');
+        await clearPendingMessage();
+        return false;
+    }
+
+    try {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(file);
+        fileInput.files = dataTransfer.files;
+        fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (e) {
+        BossUtils.safeLog('autoSendResumeImageInChat 注入失败: ' + e.message);
+        logPrint('log-auto', '简历图片上传失败', 'fail');
+        await clearPendingMessage();
+        return false;
+    }
+
+    await humanSleep(randomInt(1500, 2500), 600);
+    logPrint('log-auto', '✓ 简历图片发送完成', 'success');
+
+    // 拟人化：发送后停留查看聊天记录（模拟人类行为）
+    await humanSleep(randomInt(2000, 4000), 800);
+
+    for (let i = 0; i < randomInt(2, 4); i++) {
+        const mx = randomInt(100, window.innerWidth - 100);
+        const my = randomInt(100, window.innerHeight - 100);
+        BossAntiDetection.trustedDispatchEvent(document, BossUtils.createMouseEvent('mousemove', mx, my));
+        await humanSleep(randomInt(500, 1500), 300);
+    }
+
+    if (Math.random() < 0.3) {
+        await BossAntiDetection.simulateScroll('up', randomInt(100, 300));
+        await humanSleep(randomInt(800, 1500), 400);
+    }
+
+    await clearPendingMessage();
+
+    logPrint('log-auto', '🔙 准备返回职位列表...', 'info');
+    await humanSleep(randomInt(1500, 3000), 600);
+
+    window.history.back();
+    await humanSleep(randomInt(4000, 6000), 1500);
+    return true;
+};
+
 /**
  * 在聊天页面自动发送消息（由页面加载后调用）
  * @returns {Promise<boolean>} 是否成功发送
@@ -747,6 +866,102 @@ const clickChatAndSendMessage = async (chatBtn, message, jobKey) => {
 };
 
 /**
+ * 点击沟通按钮，跳转聊天页发送简历图片（复制 clickChatAndSendMessage 骨架）
+ * @param {Element} chatBtn
+ * @param {string} jobKey
+ * @returns {Promise<boolean>}
+ */
+const clickChatAndSendResumeImage = async (chatBtn, jobKey) => {
+    chatBtn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await humanSleep(600, 300);
+
+    if (Math.random() < 0.20) {
+        const rect = chatBtn.getBoundingClientRect();
+        const nearX = rect.left + rect.width / 2 + randomInt(-60, 60);
+        const nearY = rect.top + rect.height / 2 + randomInt(-40, 40);
+        BossAntiDetection.trustedDispatchEvent(document, BossUtils.createMouseEvent('mousemove', nearX, nearY));
+        await humanSleep(randomInt(1500, 4000), 800);
+        const microMoves2 = randomInt(2, 4);
+        for (let i = 0; i < microMoves2; i++) {
+            const mx = rect.left + rect.width / 2 + randomInt(-30, 30);
+            const my = rect.top + rect.height / 2 + randomInt(-20, 20);
+            BossAntiDetection.trustedDispatchEvent(document, BossUtils.createMouseEvent('mousemove', mx, my));
+            await humanSleep(randomInt(300, 800), 200);
+        }
+    }
+
+    await BossAntiDetection.simulateHumanClick(chatBtn);
+    await humanSleep(randomInt(1500, 2500), 600);
+
+    let continueBtn = null;
+    for (let i = 0; i < 12; i++) {
+        const allBtns = document.querySelectorAll('a, button');
+        for (const btn of allBtns) {
+            const text = getElementText(btn);
+            if (text.includes('继续沟通') || text.includes('继续聊天') || text.includes('发送消息')) {
+                const rect = btn.getBoundingClientRect();
+                if (btn.offsetParent !== null && rect.height > 10 && rect.height < 80) {
+                    continueBtn = btn;
+                    break;
+                }
+            }
+        }
+        if (continueBtn) break;
+        await humanSleep(randomInt(400, 700), 200);
+    }
+
+    if (!continueBtn) {
+        let chatInput = qs(SELECTORS.chatInput);
+        if (!chatInput) {
+            logPrint('log-auto', '未找到"继续沟通"按钮或聊天输入框', 'fail');
+            return false;
+        }
+        return await autoSendResumeImageInChat();
+    }
+
+    try {
+        await chrome.storage.local.set({
+            [__PENDING_MSG_KEY]: {
+                message: '',
+                jobKey: jobKey,
+                timestamp: Date.now(),
+                sendResumeImage: true
+            }
+        });
+    } catch (e) { BossUtils.safeLog('保存待发送简历图失败: ' + e.message); }
+
+    logPrint('log-auto', '💾 已保存待发送简历图，准备跳转...', 'info');
+    await saveResumeImageHandoff(jobKey);
+
+    const continueRect = continueBtn.getBoundingClientRect();
+    const moveX = continueRect.left + continueRect.width / 2 + randomInt(-15, 15);
+    const moveY = continueRect.top + continueRect.height / 2 + randomInt(-8, 8);
+    await BossAntiDetection.simulateMouseMovement(moveX, moveY, randomInt(200, 400));
+    await humanSleep(randomInt(300, 600), 150);
+
+    await BossAntiDetection.simulateHumanClick(continueBtn);
+
+    // 页面跳转后，content script 会重新加载
+    // 新页面加载时会调用 autoSendResumeImageInChat() 继续执行
+    return true;
+};
+
+let __runHaiTou = null;
+
+/** 简历图发完回列表后自动续跑（不影响 AI 模式） */
+const tryResumeResumeImageLoop = async () => {
+    if (window.location.href.includes('/web/geek/chat')) return;
+    try {
+        const result = await chrome.storage.local.get(['_autoResume', '_resumeImageHandoff']);
+        if (!result._autoResume || !result._resumeImageHandoff || !__runHaiTou) return;
+        logPrint('log-auto', '检测到简历图待续跑，自动继续海投...', 'info');
+        await __runHaiTou(true);
+    } catch (e) {
+        BossUtils.safeLog('tryResumeResumeImageLoop失败: ' + e.message);
+    }
+};
+
+/**
  * 初始化自动投递
  */
 const initAutoHaiTou = () => {
@@ -766,42 +981,51 @@ const initAutoHaiTou = () => {
         if (basicTab) basicTab.click();
     };
 
-    startBtn.addEventListener('click', async () => {
+    const runHaiTou = async (resume = false) => {
         if (state.autoRunning) return;
-        // 跳转到运行日志页面
         const logTab = document.querySelector('.boss-tab[data-tab="log"]');
         if (logTab) logTab.click();
 
         if (!(await ensureCityFilter())) return;
 
-        // 初始化弹窗Observer、加载会话恢复数据
         __initPopupObserver();
         resetPopupState();
         await BossUtils.loadProcessedJobs();
         await BossUtils.loadAiMatchCache();
-        await BossAI.loadDeepMatchLogs();  // 加载AI深度匹配日志
+        await BossAI.loadDeepMatchLogs();
 
-        // 重置统计（每次开始都是新的开始）
-        state.stats = { scanned: 0, chatted: 0, skipped: 0 };
-        updateStats();
-
-        // 清空运行日志
-        const logEl = document.getElementById('log-auto');
-        if (logEl) {
-            logEl.innerHTML = '';
+        if (resume) {
+            const saved = await chrome.storage.local.get([
+                '_stats', '_posIdx', '_posDone', '_posExhausted', '_chatCountThisPos', '_handoffJobKey'
+            ]);
+            await clearAutoState();
+            if (saved._stats) {
+                state.stats = saved._stats;
+                updateStats();
+            }
+            if (saved._posIdx != null) state.currentPosIndex = saved._posIdx;
+            if (saved._posDone) state.positionDone = saved._posDone;
+            if (saved._posExhausted) state.positionExhausted = saved._posExhausted;
+            if (saved._chatCountThisPos != null) state.chatCountThisPos = saved._chatCountThisPos;
+            if (saved._handoffJobKey) BossUtils.markJobProcessed(saved._handoffJobKey);
+        } else {
+            state.stats = { scanned: 0, chatted: 0, skipped: 0 };
+            updateStats();
+            const logEl = document.getElementById('log-auto');
+            if (logEl) logEl.innerHTML = '';
+            await BossUtils.clearRunLogs();
         }
-        await BossUtils.clearRunLogs();
 
-        // 重置中止信号
         resetAbort();
         state.autoRunning = true;
-        state.chatCountThisPos = 0;
+        if (!resume) state.chatCountThisPos = 0;
+        state._resumeImageHandoff = false;
 
         startBtn.style.display = 'none';
         stopBtn.style.display = '';
         updateCollapsedStatus('运行中...', 'cs-run');
 
-        logPrint('log-auto', `开始海投`, 'info');
+        logPrint('log-auto', resume ? '续跑海投' : '开始海投', 'info');
         await humanSleep(1500, 800);
 
         let emptyCount = 0;
@@ -1142,11 +1366,25 @@ const initAutoHaiTou = () => {
 
                     let sent = false;
                     if (config.aiMatchEnabled && greetingMessage) {
-                        // AI深度匹配模式：发送自定义消息并返回
                         sent = await clickChatAndSendMessage(chatBtn, greetingMessage, jobKey);
+                    } else if (config.resumeImageDataUrl) {
+                        sent = await clickChatAndSendResumeImage(chatBtn, jobKey);
                     } else {
-                        // 普通模式：点击沟通并留在此页
                         sent = await clickChatAndStay(chatBtn);
+                    }
+
+                    if (!sent) continue;
+
+                    if (state._resumeImageHandoff) {
+                        const saved = await chrome.storage.local.get(['_stats', '_handoffJobKey']);
+                        if (saved._stats) {
+                            state.stats = saved._stats;
+                            updateStats();
+                        }
+                        if (saved._handoffJobKey) BossUtils.markJobProcessed(saved._handoffJobKey);
+                        logPrintHTML('log-auto',
+                            `<span style="color:#10b981">✓ 已沟通:</span> <span style="color:#e2e8f0">${escapeHtml(jobName)}</span>${logDetail}`);
+                        break;
                     }
 
                     state.stats.chatted++;
@@ -1206,18 +1444,25 @@ const initAutoHaiTou = () => {
             }
         }
 
-        // 停止
+        // 简历图跳转聊天挂起：不误报「已停止」
+        const handoff = (await chrome.storage.local.get('_resumeImageHandoff'))._resumeImageHandoff;
+        if (handoff) return;
+
         state.autoRunning = false;
         stopBtn.style.display = 'none';
         startBtn.style.display = '';
         updateCollapsedStatus('已停止', '');
         logPrint('log-auto', `已停止 - 共沟通 ${state.stats.chatted} 个，扫描 ${state.stats.scanned} 个`, 'info');
         switchToBasicTab();
-    });
+    };
+
+    __runHaiTou = runHaiTou;
+    startBtn.addEventListener('click', () => runHaiTou(false));
 
     // 即时停止
-    stopBtn.addEventListener('click', () => {
-        requestAbort(); // 发送中止信号，所有humanSleep立即返回
+    stopBtn.addEventListener('click', async () => {
+        requestAbort();
+        await clearAutoState();
         state.autoRunning = false;
         stopBtn.style.display = 'none';
         startBtn.style.display = '';
@@ -1239,9 +1484,12 @@ const BossAutomation = {
     browseFullJD,
     clickChatAndStay,
     clickChatAndSendMessage,
+    clickChatAndSendResumeImage,
     loadPendingMessage,
     clearPendingMessage,
     autoSendGreetingMessage,
+    autoSendResumeImageInChat,
+    tryResumeResumeImageLoop,
     initAutoHaiTou
 };
 

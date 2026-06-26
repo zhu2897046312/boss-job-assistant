@@ -64,7 +64,6 @@
             BossUtils.safeLog('pending 对象: ' + JSON.stringify(pending));
 
             if (pending && pending.message) {
-                // 检查是否过期（超过120秒视为过期）
                 const age = Date.now() - pending.timestamp;
                 BossUtils.safeLog('消息年龄: ' + age + 'ms (' + (age / 1000).toFixed(1) + '秒)');
 
@@ -77,13 +76,21 @@
 
                 BossUtils.safeLog('检测到待发送消息，准备自动发送');
                 logPrint('log-auto', '📝 检测到待发送消息，准备自动发送...', 'info');
-
-                // 等待页面完全加载
                 await BossUtils.sleep(2000);
-
                 BossUtils.safeLog('调用 autoSendGreetingMessage...');
                 const sendResult = await BossAutomation.autoSendGreetingMessage();
                 BossUtils.safeLog('自动发送结果: ' + sendResult);
+            } else if (pending && pending.sendResumeImage) {
+                const age = Date.now() - pending.timestamp;
+                if (age > 120000) {
+                    await chrome.storage.local.remove('_pendingGreetingMessage');
+                    logPrint('log-auto', '⚠ 待发送简历图任务已过期', 'info');
+                    return;
+                }
+                logPrint('log-auto', '检测到待发送简历图片，准备上传...', 'info');
+                await BossUtils.sleep(2000);
+                const sendResult = await BossAutomation.autoSendResumeImageInChat();
+                BossUtils.safeLog('简历图发送结果: ' + sendResult);
             } else {
                 BossUtils.safeLog('没有待发送消息');
             }
@@ -152,6 +159,12 @@
             // 检查是否有待发送消息（页面跳转后恢复）
             BossUtils.safeLog('准备检查待发送消息...');
             await checkPendingMessage();
+
+            const isChatPage = window.location.href.includes('/web/geek/chat');
+            if (!isChatPage && typeof BossAutomation.tryResumeResumeImageLoop === 'function') {
+                await BossAutomation.tryResumeResumeImageLoop();
+            }
+
             BossUtils.safeLog('=== content.js init 完成 ===');
         } catch (e) {
             BossUtils.safeLog('init 错误: ' + e.message);

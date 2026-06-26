@@ -113,6 +113,12 @@ const injectStyle = () => {
             transition: background .15s;
         }
         .city-item:hover, .city-item.active { background: #f0f7ff; color: #0071e3; }
+        .resume-photo-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; flex-wrap: wrap; }
+        .resume-photo-preview {
+            width: 56px; height: 56px; border-radius: 8px; object-fit: cover;
+            border: 1px solid #d2d2d7; display: none;
+        }
+        .resume-photo-preview.show { display: block; }
         .field-section {
             margin: 0 0 12px 0; padding: 10px 12px; border-radius: 10px;
             font-size: 11.5px; line-height: 1.5;
@@ -323,6 +329,15 @@ const renderBasicPage = () => `
                     ${(config.hrActiveFilter || []).includes(opt.value) ? 'checked' : ''}>${opt.label}</label>
             `).join('')}
         </div>
+
+        <label>个人简历照片</label>
+        <div class="resume-photo-row">
+            <input type="file" id="cfg-resume-photo" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif" style="display:none">
+            <button type="button" class="btn-add-sm" id="btn-pick-resume-photo">选择照片</button>
+            <button type="button" class="btn-sm" id="btn-clear-resume-photo" style="display:none">清除</button>
+            <img id="resume-photo-preview" class="resume-photo-preview" alt="简历照片预览">
+        </div>
+        <div class="field-hint">配置后普通模式将跳转聊天页自动发送简历图片；未配置时与现版一致（留在此页）</div>
     </div>
 `;
 
@@ -645,6 +660,91 @@ const bindBasicEvents = () => {
             saveConfig();
         });
     });
+
+    const __MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+    const photoInput = document.getElementById('cfg-resume-photo');
+    const pickPhotoBtn = document.getElementById('btn-pick-resume-photo');
+    const clearPhotoBtn = document.getElementById('btn-clear-resume-photo');
+    const photoPreview = document.getElementById('resume-photo-preview');
+
+    const updatePhotoPreview = () => {
+        if (!photoPreview || !clearPhotoBtn) return;
+        if (config.resumeImageDataUrl) {
+            photoPreview.src = config.resumeImageDataUrl;
+            photoPreview.classList.add('show');
+            clearPhotoBtn.style.display = '';
+        } else {
+            photoPreview.src = '';
+            photoPreview.classList.remove('show');
+            clearPhotoBtn.style.display = 'none';
+        }
+    };
+
+    const compressResumePhoto = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+                const maxSide = 1200;
+                let w = img.width;
+                let h = img.height;
+                if (w > maxSide || h > maxSide) {
+                    if (w >= h) {
+                        h = Math.round(h * maxSide / w);
+                        w = maxSide;
+                    } else {
+                        w = Math.round(w * maxSide / h);
+                        h = maxSide;
+                    }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/jpeg', 0.85));
+            };
+            img.onerror = () => reject(new Error('图片加载失败'));
+            img.src = reader.result;
+        };
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.readAsDataURL(file);
+    });
+
+    if (pickPhotoBtn && photoInput) {
+        pickPhotoBtn.addEventListener('click', () => photoInput.click());
+        photoInput.addEventListener('change', async () => {
+            const file = photoInput.files && photoInput.files[0];
+            photoInput.value = '';
+            if (!file) return;
+            if (file.size > __MAX_PHOTO_BYTES) {
+                logPrint('log-auto', '图片超过 2MB，请压缩后重试', 'fail');
+                return;
+            }
+            try {
+                const dataUrl = await compressResumePhoto(file);
+                config.resumeImageDataUrl = dataUrl;
+                config.resumeImageName = file.name || 'resume.jpg';
+                config.resumeImageType = 'image/jpeg';
+                await saveConfigImmediate();
+                updatePhotoPreview();
+                logPrint('log-auto', '✓ 简历照片已保存', 'success');
+            } catch (e) {
+                logPrint('log-auto', '简历照片处理失败', 'fail');
+            }
+        });
+    }
+
+    if (clearPhotoBtn) {
+        clearPhotoBtn.addEventListener('click', async () => {
+            config.resumeImageDataUrl = '';
+            config.resumeImageName = '';
+            config.resumeImageType = '';
+            await saveConfigImmediate();
+            updatePhotoPreview();
+        });
+    }
+
+    updatePhotoPreview();
 };
 
 /**
@@ -1137,6 +1237,16 @@ const injectUI = () => {
             document.querySelectorAll('.hr-active-checkbox').forEach(cb => {
                 cb.checked = ['online', 'just_active', 'today_active'].includes(cb.value);
             });
+            config.resumeImageDataUrl = '';
+            config.resumeImageName = '';
+            config.resumeImageType = '';
+            const photoPreview = document.getElementById('resume-photo-preview');
+            const clearPhotoBtn = document.getElementById('btn-clear-resume-photo');
+            if (photoPreview) {
+                photoPreview.src = '';
+                photoPreview.classList.remove('show');
+            }
+            if (clearPhotoBtn) clearPhotoBtn.style.display = 'none';
             logPrint('log-auto', '↺ 基础配置已重置为默认值', 'info');
         });
     }
