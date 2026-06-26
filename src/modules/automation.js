@@ -144,7 +144,30 @@ const detectSystemPopup = () => {
  */
 const resetPopupState = () => { __popupDetectedState = { detected: false }; __popupDirty = true; };
 
+/** 从职位卡片向上查找左侧列表的可滚动容器 */
+const findJobListScrollContainer = () => {
+    let card = qsa(SELECTORS.jobCard)[0];
+    if (!card) card = qsa(SELECTORS.homeJobCard)[0];
+    if (!card) return null;
+
+    let el = card.parentElement;
+    while (el && el !== document.body) {
+        if (el.scrollHeight > el.clientHeight + 20) {
+            const overflowY = window.getComputedStyle(el).overflowY;
+            if (overflowY === 'auto' || overflowY === 'scroll') {
+                return el;
+            }
+        }
+        el = el.parentElement;
+    }
+    return null;
+};
+
 const isAtBottom = () => {
+    const container = findJobListScrollContainer();
+    if (container) {
+        return container.scrollTop + container.clientHeight >= container.scrollHeight - 100;
+    }
     const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
     const scrollHeight = document.documentElement.scrollHeight;
     const clientHeight = document.documentElement.clientHeight;
