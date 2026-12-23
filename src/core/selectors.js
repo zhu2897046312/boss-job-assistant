@@ -106,14 +106,17 @@ const SELECTORS = {
         '.detail-content'
     ],
 
+    greetingDialog: '.zp-start-chat-greet-container',
+
     stayBtn: [
+        '.zp-start-chat-greet-footer a.zp-start-chat-greet-btn:not(.zp-start-chat-greet-btn-primary)',
         'a.btn-cancel',
         'a[class*=cancel]',
-        'button[class*=cancel]',
-        '.dialog-close'
+        'button[class*=cancel]'
     ],
 
     chatBlockDialog: [
+        '[role="dialog"]',
         '.dialog-box',
         '.dialog',
         '[class*=dialog]',

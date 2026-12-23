@@ -372,22 +372,66 @@ const scrollInDetail = async (container, direction, distance) => {
 
 // ---- 核心投递逻辑 ----
 
-const dismissDialogs = async () => {
-    for (let i = 0; i < 3; i++) {
-        const stayBtn = qs(SELECTORS.stayBtn);
-        if (stayBtn && stayBtn.offsetParent !== null) {
-            await BossAntiDetection.simulateHumanClick(stayBtn);
-            await humanSleep(500, 200);
-            continue;
-        }
-        const closeBtn = qs(SELECTORS.closeBtn);
-        if (closeBtn && closeBtn.offsetParent !== null) {
-            await BossAntiDetection.simulateHumanClick(closeBtn);
-            await humanSleep(500, 200);
-            continue;
-        }
-        break;
+// fixed 定位的弹窗也可能没有 offsetParent。
+const isGreetingVisible = (el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
+};
+
+const findGreetingDialog = () => {
+    const current = Array.from(document.querySelectorAll(SELECTORS.greetingDialog)).find(isGreetingVisible);
+    if (current) return current;
+
+    // 旧版通用弹窗必须先核对标题，避免误关其他系统提示。
+    return Array.from(document.querySelectorAll(SELECTORS.chatBlockDialog.join(',')))
+        .find(el => isGreetingVisible(el) && getElementText(el).includes('已向BOSS发送消息'));
+};
+
+const findStayButton = (dialog) => {
+    const usable = el => isGreetingVisible(el) &&
+        !el.matches('.zp-start-chat-greet-btn-primary, :disabled, [aria-disabled="true"]');
+    // 两个按钮共用基础类名。优先按已知结构查找，类名变动时按完整文案兜底。
+    for (const selector of [SELECTORS.stayBtn.join(','), 'a, button, [role="button"]']) {
+        const stay = Array.from(dialog.querySelectorAll(selector))
+            .find(el => getElementText(el) === '留在此页' && usable(el));
+        if (stay) return stay;
     }
+
+    return Array.from(dialog.querySelectorAll(SELECTORS.closeBtn.join(',')))
+        .find(el => usable(el) && /^(关闭|取消|×)?$/.test(getElementText(el)));
+};
+
+const dismissDialogs = async () => {
+    let confirmed = false;
+    let button = null;
+    for (let i = 0; i < 12; i++) {
+        if (isAborted()) return false;
+        const dialog = findGreetingDialog();
+        if (dialog) {
+            confirmed = true;
+            button = findStayButton(dialog);
+            if (button) break;
+        }
+        await humanSleep(400, 100);
+    }
+    if (isAborted()) return false;
+    if (!confirmed) {
+        logPrint('log-auto', '未检测到发送确认弹窗，已停止海投，请核对沟通记录', 'fail');
+        return false;
+    }
+    if (!button || !(await BossAntiDetection.simulateHumanClick(button))) {
+        logPrint('log-auto', 'BOSS 已提示发送，但未能点击“留在此页”，已停止海投', 'fail');
+        return false;
+    }
+
+    // 关闭动画和重新渲染都可能替换原节点，每次重新确认弹窗已消失。
+    for (let i = 0; i < 8; i++) {
+        await humanSleep(300, 100);
+        if (isAborted()) return false;
+        if (!findGreetingDialog()) return true;
+    }
+    logPrint('log-auto', 'BOSS 已提示发送，但弹窗未关闭，已停止海投，请手动处理', 'fail');
+    return false;
 };
 
 /**
@@ -448,7 +492,7 @@ const browseFullJD = async (detailBox, interestLevel = 1.0) => {
 
 /**
  * 点击沟通按钮并选择"留在此页"
- * 点击后即视为沟通成功
+ * 仅在确认弹窗出现并关闭后返回成功
  */
 const clickChatAndStay = async (chatBtn) => {
     chatBtn.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -472,34 +516,16 @@ const clickChatAndStay = async (chatBtn) => {
         }
     }
 
-    // 点击"立即沟通"
-    await BossAntiDetection.simulateHumanClick(chatBtn);
-    // 等待弹窗出现
-    await humanSleep(2000, 800);
-
-    // 处理弹窗：选择"留在此页"
-    for (let i = 0; i < 5; i++) {
-        if (isAborted()) return false;
-        // 每次检查前等待一下，模拟人类反应时间
-        await humanSleep(randomInt(300, 600), 100);
-        const stayBtn = qs(SELECTORS.stayBtn);
-        if (stayBtn && stayBtn.offsetParent !== null) {
-            await humanSleep(randomInt(200, 500), 100);
-            await BossAntiDetection.simulateHumanClick(stayBtn);
-            await humanSleep(800, 300);
-            break;
-        }
-        const closeBtn = qs(SELECTORS.closeBtn);
-        if (closeBtn && closeBtn.offsetParent !== null) {
-            await BossAntiDetection.simulateHumanClick(closeBtn);
-            await humanSleep(800, 300);
-            break;
-        }
-        await humanSleep(300, 100);
+    if (isAborted()) return false;
+    if (findGreetingDialog()) {
+        logPrint('log-auto', '上一次沟通弹窗仍未关闭，已停止海投', 'fail');
+        return false;
     }
-
-    // 点击了沟通+留在此页，即视为成功
-    return true;
+    if (!(await BossAntiDetection.simulateHumanClick(chatBtn))) {
+        logPrint('log-auto', '点击沟通按钮失败，已停止海投', 'fail');
+        return false;
+    }
+    return dismissDialogs();
 };
 
 /**
@@ -1053,6 +1079,7 @@ const initAutoHaiTou = () => {
 
         let emptyCount = 0;
         let bottomHitCount = 0;
+        let stayFailed = false;
 
         while (state.autoRunning && !isAborted()) {
             // ===== 底部检测 =====
@@ -1393,7 +1420,20 @@ const initAutoHaiTou = () => {
                     } else if (config.resumeImageDataUrl) {
                         sent = await clickChatAndSendResumeImage(chatBtn, jobKey);
                     } else {
-                        sent = await clickChatAndStay(chatBtn);
+                        // 沟通可能已经发出，异常时不能走通用的“跳过并继续”分支。
+                        try {
+                            sent = await clickChatAndStay(chatBtn);
+                        } catch (err) {
+                            if (!isAborted()) {
+                                const reason = escapeHtml(String(err?.message || err).slice(0, 80));
+                                logPrint('log-auto', `沟通流程异常（${reason}），已停止海投，请核对沟通记录`, 'fail');
+                            }
+                        }
+                        if (!sent) {
+                            stayFailed = !isAborted();
+                            state.autoRunning = false;
+                            break;
+                        }
                     }
 
                     if (!sent) continue;
@@ -1476,7 +1516,8 @@ const initAutoHaiTou = () => {
         startBtn.style.display = '';
         updateCollapsedStatus('已停止', '');
         logPrint('log-auto', `已停止 - 共沟通 ${state.stats.chatted} 个，扫描 ${state.stats.scanned} 个`, 'info');
-        switchToBasicTab();
+        // 保留失败日志，方便用户核对已发出的招呼，避免重复发送。
+        if (!stayFailed) switchToBasicTab();
     };
 
     __runHaiTou = runHaiTou;
